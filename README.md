@@ -24,16 +24,32 @@ uv run pr-size --base develop --limit 300
 
 In a Makefile: `loc: ; uv run pr-size`.
 
+## Project template
+
+A new Python project with the standard settings already in place:
+ruff (with numpy docstring rules), black, mypy, pytest with doctests,
+interrogate at 100%, a Makefile (`make validate`, `make loc`), a network
+guard for tests, `.env.example`, and skeletons of the README,
+`docs/PLAN.md` and `docs/ARCHITECTURE.md`.
+
+```sh
+uvx copier copy gh:michaldeco/dev-tools my-project   # asks a few questions
+cd my-project && git init -b main && uv sync && make validate
+```
+
+Later template changes reach a project with `uvx copier update` (it reads
+`.copier-answers.yml`). It merges them with the project's own edits, and
+marks a conflict where both changed the same lines.
+
 ## Planned
 
-- A project template (Copier): the standard linters, checks and Makefile
-  for a new repository, kept in sync with `copier update`.
 - TypeScript support in `pr-size`.
 
 ## Developing
 
 ```sh
-make validate   # lint, format check, type check, tests
-make format     # fix formatting
-make            # list all commands
+make validate        # lint, format check, type check, tests
+make test-template   # also install a generated project and run its checks (network)
+make format          # fix formatting
+make                 # list all commands
 ```

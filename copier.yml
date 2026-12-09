@@ -1,0 +1,57 @@
+# Copier template for michaldeco's Python projects: the standard linters,
+# checks, Makefile and skeletons, so a new repository starts configured.
+#
+#   uvx copier copy gh:michaldeco/dev-tools my-project   # a new project
+#   uvx copier update                                     # later template changes
+#
+# The template's files are in template/; this file asks the questions.
+
+_subdirectory: template
+_answers_file: .copier-answers.yml
+
+project_name:
+  type: str
+  help: Project (and repository) name, e.g. slack-order-bot
+  # Its keyword check is package_name's: Copier validates that default too.
+  validator: >-
+    {% if not (project_name | regex_search('^[a-z][a-z0-9-]*$')) %}
+    Use lowercase letters, digits and hyphens, starting with a letter.
+    {% endif %}
+
+package_name:
+  type: str
+  help: Python package name (what you import)
+  default: "{{ project_name | replace('-', '_') }}"
+  validator: >-
+    {% if not (package_name | regex_search('^[a-z_][a-z0-9_]*$')) %}
+    Use lowercase letters, digits and underscores, not starting with a digit.
+    {% elif package_name in ['and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield'] %}
+    That's a Python keyword; it couldn't be imported.
+    {% endif %}
+
+description:
+  type: str
+  help: One line on what it does
+  # Pasted into pyproject.toml and the package docstring. Refused, not
+  # escaped: an escaped quote in a docstring needs r""" (ruff D301), which
+  # would make every new project fail its own lint.
+  validator: >-
+    {% if '"' in description or '\\' in description %}
+    No double quotes or backslashes, please (single quotes are fine).
+    {% endif %}
+
+author_name:
+  type: str
+  default: Michal Dečo
+  # Pasted into pyproject.toml, where a double quote or a backslash would
+  # need escaping (refused for the same reason as in the description).
+  validator: >-
+    {% if '"' in author_name or '\\' in author_name %}
+    No double quotes or backslashes, please (single quotes are fine).
+    {% endif %}
+
+python_version:
+  type: str
+  help: Oldest Python the project supports
+  choices: ["3.12", "3.13", "3.14"]
+  default: "3.14"

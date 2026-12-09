@@ -1,7 +1,7 @@
 [project]
 name = "dev-tools"
 version = "0.1.0"
-description = "Shared development tools for michaldeco's repositories: PR size counting, and later a project template"
+description = "Shared development tools for michaldeco's repositories: PR size counting and a project template"
 readme = "README.md"
 authors = [{ name = "Michal Dečo" }]
 license = "MIT"
@@ -21,6 +21,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "black>=26.12.0",
+    "copier>=9.19.1",
     "interrogate>=1.7.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
@@ -68,7 +69,9 @@ disallow_untyped_defs = true
 [tool.pytest.ini_options]
 testpaths = ["src", "tests"]
 # Run the Examples sections of docstrings as tests, so they stay true.
-addopts = "--doctest-modules"
+# Slow tests (network, installs) only on request: make test-template.
+addopts = "--doctest-modules -m 'not slow'"
+markers = ["slow: installs packages from the network; run with make test-template"]
 
 [tool.interrogate]
 # Every module, class and function needs a docstring, private and nested
