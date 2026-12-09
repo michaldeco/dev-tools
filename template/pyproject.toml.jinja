@@ -1,0 +1,47 @@
+[project]
+name = "{{ project_name }}"
+version = "0.1.0"
+description = "{{ description }}"
+readme = "README.md"
+authors = [{ name = "{{ author_name }}" }]
+requires-python = ">={{ python_version }}"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+{%- if package_name != project_name | replace('-', '_') %}
+
+[tool.uv.build-backend]
+module-name = "{{ package_name }}"
+{%- endif %}
+
+[dependency-groups]
+dev = [
+    "black>=26.12.0",
+    "dev-tools",
+    "interrogate>=1.7.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv.sources]
+# pr-size (`make loc`) and this template; from GitHub, not PyPI.
+dev-tools = { git = "https://github.com/michaldeco/dev-tools" }
+
+# The linters' settings are in ruff.toml, mypy.ini and pytest.ini; black
+# and interrogate read only this file.
+
+[tool.black]
+line-length = 100
+target-version = ["py{{ python_version | replace('.', '') }}"]
+
+[tool.interrogate]
+# Every module, class and function needs a docstring, private ones too
+# (ruff's D rules only ask for public names). __init__ is documented in its
+# class docstring (numpy convention). Tests are exempt, as from the D rules.
+fail-under = 100
+ignore-init-method = true
+ignore-nested-functions = false
+exclude = ["tests"]

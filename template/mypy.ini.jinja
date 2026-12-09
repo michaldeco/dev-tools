@@ -1,0 +1,9 @@
+[mypy]
+python_version = {{ python_version }}
+files = src, tests
+# Also check the bodies of functions without annotations (all the tests).
+check_untyped_defs = True
+
+# The package must be fully annotated; tests are exempt (only pytest calls them).
+[mypy-{{ package_name }}.*]
+disallow_untyped_defs = True

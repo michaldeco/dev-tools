@@ -1,13 +1,16 @@
 # Development commands; `make` lists them.
 .DEFAULT_GOAL := help
 
-.PHONY: help test format lint format-check typecheck validate loc
+.PHONY: help test test-template format lint format-check typecheck validate loc
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
 
 test: ## Run the tests (and the docstring examples)
 	uv run pytest
+
+test-template: ## Generate a project from the template, install it and run its make validate (network)
+	uv run pytest -m slow
 
 lint: ## Check code with ruff and docstring coverage with interrogate, without changing files
 	uv run ruff check src tests

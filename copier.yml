@@ -1,0 +1,37 @@
+# Copier template for michaldeco's Python projects: the standard linters,
+# checks, Makefile and skeletons, so a new repository starts configured.
+#
+#   uvx copier copy gh:michaldeco/dev-tools my-project   # a new project
+#   uvx copier update                                     # later template changes
+#
+# The template's files are in template/; this file asks the questions.
+
+_subdirectory: template
+_answers_file: .copier-answers.yml
+
+project_name:
+  type: str
+  help: Project (and repository) name, e.g. slack-order-bot
+
+package_name:
+  type: str
+  help: Python package name (what you import)
+  default: "{{ project_name | replace('-', '_') }}"
+  validator: >-
+    {% if not (package_name | regex_search('^[a-z_][a-z0-9_]*$')) %}
+    Use lowercase letters, digits and underscores, not starting with a digit.
+    {% endif %}
+
+description:
+  type: str
+  help: One line on what it does
+
+author_name:
+  type: str
+  default: Michal Dečo
+
+python_version:
+  type: str
+  help: Oldest Python the project supports
+  choices: ["3.12", "3.13", "3.14"]
+  default: "3.14"

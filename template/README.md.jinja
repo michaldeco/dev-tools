@@ -1,0 +1,15 @@
+# {{ project_name }}
+
+{{ description }}
+
+## Development
+
+```
+uv sync          # install
+make             # list the commands
+make validate    # everything CI would run
+make loc         # this branch's PR size, in changed code lines
+```
+
+Settings go in environment variables; `.env.example` lists them all.
+The plan and decisions are in [docs/PLAN.md](docs/PLAN.md).
