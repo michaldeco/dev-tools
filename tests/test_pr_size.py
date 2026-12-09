@@ -1,4 +1,3 @@
-import os
 import textwrap
 
 import pytest
@@ -48,6 +47,10 @@ def test_a_string_that_is_a_value_is_code():
         """
         '''
     assert code_lines(source) == [1, 2, 3, 4, 5, 6]
+
+
+APP_WITH_Z = '"""The app."""\n\nx = 1\ny = 2\nz = 3\n'
+"""The fixture's app.py with one code line added."""
 
 
 def run(*args):
@@ -149,11 +152,11 @@ def test_no_changes_count_zero(repo):
     assert "    0  code lines changed (limit ~150); 0 lines in the whole diff" in out
 
 
-def test_it_counts_the_same_from_a_subfolder(repo):
+def test_it_counts_the_same_from_a_subfolder(repo, monkeypatch):
     (repo / "pkg").mkdir()
     (repo / "pkg" / "mod.py").write_text("a = 1\n")
-    (repo / "app.py").write_text('"""The app."""\n\nx = 1\ny = 2\nz = 3\n')
-    os.chdir(repo / "pkg")
+    (repo / "app.py").write_text(APP_WITH_Z)
+    monkeypatch.chdir(repo / "pkg")
     out = run().output
     assert "    1  app.py" in out and "    1  pkg/mod.py" in out
 
@@ -169,27 +172,27 @@ def test_odd_file_names_and_binary_files_are_handled(repo):
 
 def test_a_colour_forcing_git_config_changes_nothing(repo):
     git("config", "color.ui", "always")
-    (repo / "app.py").write_text('"""The app."""\n\nx = 1\ny = 2\nz = 3\n')
+    (repo / "app.py").write_text(APP_WITH_Z)
     assert "    1  app.py" in run().output
 
 
 def test_a_renamed_file_counts_only_its_changes(repo):
     git("mv", "app.py", "core.py")
-    (repo / "core.py").write_text('"""The app."""\n\nx = 1\ny = 2\nz = 3\n')
+    (repo / "core.py").write_text(APP_WITH_Z)
     git("commit", "-qam", "rename")
     assert "    1  core.py" in run().output
 
 
 def test_a_file_that_does_not_tokenize_is_counted_with_a_warning(repo):
     (repo / "wip.py").write_text('x = """unfinished\n\ny = 2\n')
-    result = CliRunner().invoke(app, [])
+    result = run()
     assert result.exit_code == 0
     assert "    2  wip.py" in result.stdout
     assert "wip.py: can't tokenize" in result.stderr
 
 
 def test_a_missing_base_branch_is_explained(repo):
-    result = CliRunner().invoke(app, ["--base", "nope"])
+    result = run("--base", "nope")
     assert result.exit_code == 1
     assert "does the branch 'nope' exist?" in result.stderr
 
@@ -220,6 +223,6 @@ def test_a_lone_carriage_return_does_not_shift_old_lines(repo):
 
 def test_a_missing_git_is_explained(repo, monkeypatch):
     monkeypatch.setenv("PATH", "")
-    result = CliRunner().invoke(app, [])
+    result = run()
     assert result.exit_code == 1
     assert "git not found" in result.stderr

@@ -413,11 +413,11 @@ def measure(base_branch: str) -> Report:
         if not new_path.endswith(".py"):
             continue
         new = read(root / new_path)
-        old = "" if status in ("A", "?") else old_source(root, base, old_path)
         removed: set[int]
-        if status == "?":
-            removed, added = set(), set(range(1, len(lines(new)) + 1))
+        if status in ("A", "?"):  # new, tracked or not: every line is added
+            old, removed, added = "", set(), set(range(1, len(lines(new)) + 1))
         else:
+            old = old_source(root, base, old_path)
             removed, added = changed_line_numbers(root, base, old_path, new_path)
         count = len(removed & lines_of(old, old_path, report.warnings))
         count += len(added & lines_of(new, new_path, report.warnings))
@@ -429,9 +429,9 @@ def measure(base_branch: str) -> Report:
         int(n) for line in lines(numstat) for n in line.split()[:2] if n.isdigit()
     )
     for path in untracked:
-        data = (root / path).read_bytes() if (root / path).is_file() else b""
-        if b"\0" not in data:  # binary files have no lines to count
-            report.all_lines += len(data.splitlines())
+        text = read(root / path)
+        if text and "\0" not in text:  # binary files have no lines to count
+            report.all_lines += len(lines(text.removesuffix("\n")))
     return report
 
 
@@ -462,7 +462,8 @@ def measure_or_exit(base: str) -> Report:
     except subprocess.CalledProcessError as error:
         message = error.stderr.decode("utf-8", "replace").strip()
         typer.echo(f"pr-size: git {error.cmd[1]} failed: {message}", err=True)
-        typer.echo(f"Is this a git repository, and does the branch {base!r} exist?", err=True)
+        if error.cmd[1] in ("rev-parse", "merge-base"):  # the first two calls
+            typer.echo(f"Is this a git repository, and does the branch {base!r} exist?", err=True)
         raise typer.Exit(1) from error
 
 
