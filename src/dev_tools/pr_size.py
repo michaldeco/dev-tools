@@ -148,8 +148,10 @@ def hunk_lines(span: str) -> set[int]:
 
     Examples
     --------
-    >>> sorted(hunk_lines("+7,3")), hunk_lines("-4,0"), hunk_lines("+5")
-    ([7, 8, 9], set(), {5})
+    >>> hunk_lines("+7,3") == {7, 8, 9}
+    True
+    >>> hunk_lines("-4,0"), hunk_lines("+5")
+    (set(), {5})
     """
     start, _, count = span[1:].partition(",")
     first, n = int(start), int(count) if count else 1
