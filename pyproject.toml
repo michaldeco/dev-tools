@@ -1,0 +1,74 @@
+[project]
+name = "dev-tools"
+version = "0.1.0"
+description = "Shared development tools for michaldeco's repositories: PR size counting, and later a project template"
+readme = "README.md"
+authors = [{ name = "Michal Dečo" }]
+license = "MIT"
+# Older than the projects using it (3.14), so it can serve older ones too.
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "black>=26.12.0",
+    "interrogate>=1.7.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I", "B", "UP", "SIM", "D",
+    # Docstring sections must match the code (Returns, Raises, Yields); the
+    # D rules above only check how sections are written. Not DOC502: it
+    # misses exceptions raised by called functions (subprocess.run(check=True)).
+    "DOC201", "DOC202", "DOC402", "DOC403", "DOC501",
+]
+# The DOC rules are a ruff "preview"; turn preview on only for them.
+preview = true
+explicit-preview-rules = true
+# Summaries describe what a function gives, not commands.
+ignore = ["D401"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+# Test names say what they check; docstrings only where a case needs words.
+"tests/*" = ["D", "DOC"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "tests"]
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "dev_tools.*"
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["src", "tests"]
+# Run the Examples sections of docstrings as tests, so they stay true.
+addopts = "--doctest-modules"
+
+[tool.interrogate]
+# Every module, class and function needs a docstring, private and nested
+# ones too; __init__ is documented in its class docstring. Tests exempt.
+fail-under = 100
+ignore-init-method = true
+ignore-nested-functions = false
+exclude = ["tests"]

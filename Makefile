@@ -1,0 +1,26 @@
+# Development commands; `make` lists them.
+.DEFAULT_GOAL := help
+
+.PHONY: help test format lint format-check typecheck validate
+
+help: ## Show available commands
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
+
+test: ## Run the tests (and the docstring examples)
+	uv run pytest
+
+lint: ## Check code with ruff and docstring coverage with interrogate, without changing files
+	uv run ruff check src tests
+	uv run interrogate src
+
+format: ## Fix what ruff can fix, then format with black
+	uv run ruff check --fix src tests
+	uv run black src tests
+
+format-check: ## Check formatting without changing files
+	uv run black --check src tests
+
+typecheck: ## Check types with mypy
+	uv run mypy
+
+validate: lint format-check typecheck test ## Everything CI would run
