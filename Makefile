@@ -1,7 +1,7 @@
 # Development commands; `make` lists them.
 .DEFAULT_GOAL := help
 
-.PHONY: help test format lint format-check typecheck validate
+.PHONY: help test format lint format-check typecheck validate loc
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -24,3 +24,6 @@ typecheck: ## Check types with mypy
 	uv run mypy
 
 validate: lint format-check typecheck test ## Everything CI would run
+
+loc: ## Changed code lines on this branch against main (PR size; docs and docstrings don't count)
+	uv run pr-size
