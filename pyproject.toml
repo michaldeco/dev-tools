@@ -72,8 +72,6 @@ testpaths = ["src", "tests"]
 # Slow tests (network, installs) only on request: make test-template.
 addopts = "--doctest-modules -m 'not slow'"
 markers = ["slow: installs packages from the network; run with make test-template"]
-# The tests render the template as it is now, uncommitted edits included, on purpose.
-filterwarnings = ["ignore:Dirty template changes included automatically"]
 
 [tool.interrogate]
 # Every module, class and function needs a docstring, private and nested

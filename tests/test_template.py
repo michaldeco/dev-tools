@@ -15,6 +15,9 @@ import pytest
 
 REPO = Path(__file__).parent.parent
 
+# render() uses the template as it is now, uncommitted edits included, on purpose.
+pytestmark = pytest.mark.filterwarnings("ignore:Dirty template changes included automatically")
+
 ANSWERS = {
     "project_name": "parcel-tracker",
     "description": "Tracks parcels.",
@@ -170,6 +173,12 @@ def test_answers_that_would_break_the_project_are_refused(tmp_path, answers):
 @pytest.mark.slow
 def test_a_new_project_validates_as_its_owner_would(tmp_path):
     project = render(tmp_path)
-    # The generated project installs dev-tools from GitHub: needs the network.
+    # dev-tools from this checkout, not GitHub's main: test what is being
+    # changed. The other packages still come from PyPI (network).
+    pyproject = project / "pyproject.toml"
+    github = '{ git = "https://github.com/michaldeco/dev-tools" }'
+    text = pyproject.read_text(encoding="utf-8")
+    assert github in text
+    pyproject.write_text(text.replace(github, f'{{ path = "{REPO}" }}'), encoding="utf-8")
     subprocess.run(["uv", "sync", "-q"], cwd=project, check=True)
     subprocess.run(["make", "validate"], cwd=project, check=True)

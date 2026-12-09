@@ -12,13 +12,10 @@ _answers_file: .copier-answers.yml
 project_name:
   type: str
   help: Project (and repository) name, e.g. slack-order-bot
-  # Checked here too: the package name's default comes from it, and the
-  # error is clearer at the question that was answered.
+  # Its keyword check is package_name's: Copier validates that default too.
   validator: >-
     {% if not (project_name | regex_search('^[a-z][a-z0-9-]*$')) %}
     Use lowercase letters, digits and hyphens, starting with a letter.
-    {% elif project_name | replace('-', '_') in ['and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield'] %}
-    That's a Python keyword; the package couldn't be imported.
     {% endif %}
 
 package_name:
@@ -35,8 +32,9 @@ package_name:
 description:
   type: str
   help: One line on what it does
-  # Pasted into pyproject.toml (and the description into a docstring), where
-  # a double quote or a backslash would need escaping.
+  # Pasted into pyproject.toml and the package docstring. Refused, not
+  # escaped: an escaped quote in a docstring needs r""" (ruff D301), which
+  # would make every new project fail its own lint.
   validator: >-
     {% if '"' in description or '\\' in description %}
     No double quotes or backslashes, please (single quotes are fine).
@@ -45,8 +43,8 @@ description:
 author_name:
   type: str
   default: Michal Dečo
-  # Pasted into pyproject.toml (and the description into a docstring), where
-  # a double quote or a backslash would need escaping.
+  # Pasted into pyproject.toml, where a double quote or a backslash would
+  # need escaping (refused for the same reason as in the description).
   validator: >-
     {% if '"' in author_name or '\\' in author_name %}
     No double quotes or backslashes, please (single quotes are fine).
