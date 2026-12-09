@@ -71,10 +71,9 @@ def unrendered(root: Path) -> list[str]:
     # each one containing "{{" or "{%". Return them sorted.
     for path in root.rglob("*"):
         if path.is_file():
-            with open(path) as f:
-                text = f.read()
-                if "{{" in text or "{%" in text:
-                    broken.append(path.relative_to(root))
+            text = path.read_text(encoding="utf-8")
+            if "{{" in text or "{%" in text:
+                broken.append(path.relative_to(root))
 
     return sorted(map(str, broken))
 
