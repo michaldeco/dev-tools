@@ -1,12 +1,11 @@
-import re
-import subprocess
 import textwrap
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from dev_tools import pr_size
-from dev_tools.pr_size import Report, app, code_line_numbers
+from dev_tools.pr_size import Report, app, code_line_numbers, git
 
 
 def code_lines(source):
@@ -83,23 +82,15 @@ def test_a_limit_must_be_a_positive_number(measured):
     assert measured == []
 
 
-def option_help(output, option):
-    """The words in --help's row for an option, without its name, type and default."""
-    row = next(line for line in output.splitlines() if f"{option} " in line)
-    row = row.replace(option, "").replace("│", "")
-    # The type (<str>, <int range>), the default and a range like [x>=1].
-    return re.sub(r"<[^>]*>|\[[^\]]*\]", "", row).strip()
+def test_every_option_has_a_help_text():
+    options = [param for param in typer.main.get_command(app).params if param.name != "help"]
+    assert {param.name for param in options} == {"base", "limit"}
+    assert all(param.help for param in options)  # type: ignore[attr-defined]
 
 
-def test_the_help_explains_both_options():
-    result = CliRunner().invoke(app, ["--help"], env={"COLUMNS": "200"})
-    assert result.exit_code == 0
-    assert option_help(result.output, "--base")
-    assert option_help(result.output, "--limit")
-
-
-def git(*args):
-    subprocess.run(["git", *args], check=True, capture_output=True)
+def test_the_help_page_works():
+    result = run("--help")
+    assert result.exit_code == 0 and "--limit" in result.output
 
 
 @pytest.fixture

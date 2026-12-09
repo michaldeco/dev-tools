@@ -102,8 +102,10 @@ def old_source(base: str, path: str) -> str:
     str
         Its text at base; empty if it didn't exist there (added on the branch).
     """
-    shown = subprocess.run(["git", "show", f"{base}:{path}"], capture_output=True, text=True)
-    return shown.stdout if shown.returncode == 0 else ""
+    try:
+        return git("show", f"{base}:{path}")
+    except subprocess.CalledProcessError:
+        return ""
 
 
 def changed_line_numbers(base: str, path: str) -> tuple[set[int], set[int]]:
@@ -227,8 +229,8 @@ app = typer.Typer(add_completion=False)
 """The `pr-size` command (one command, so no subcommand name to type)."""
 
 
-# --help shows the docstring only up to the form feed (\f), Click's marker
-# for "the rest is for code readers"; the options have their own help texts.
+# The docstring is the --help text; the options are documented by their
+# help= texts, so no numpy Parameters section to repeat them (2026-12-09).
 @app.command()
 def main(
     base: Annotated[str, typer.Option(help="The branch to compare with.")] = DEFAULT_BASE,
@@ -239,15 +241,7 @@ def main(
     Lines added and removed in .py files since the branch left the base
     branch, uncommitted changes and new files included. Blank lines,
     comments and docstrings don't count.
-    \f
-
-    Parameters
-    ----------
-    base
-        The branch to compare with.
-    limit
-        The agreed PR size, shown next to the total.
-    """  # noqa: D301 (the \f above is meant: see the comment on @app.command)
+    """
     report = measure(base)
     for path, count in report.files.items():
         print(f"{count:5d}  {path}")
