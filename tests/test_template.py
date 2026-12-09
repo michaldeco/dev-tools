@@ -66,12 +66,12 @@ def unrendered(root: Path) -> list[str]:
         Their paths relative to root, sorted; empty if all is rendered.
     """
     broken = []
-    # Walk every file under root (Path.rglob("*"), files
-    # only), read its text, and collect the relative path (as a str) of
-    # each one containing "{{" or "{%". Return them sorted.
     for path in root.rglob("*"):
         if path.is_file():
-            text = path.read_text(encoding="utf-8")
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue  # binary (a .pyc, an image): no template text in it
             if "{{" in text or "{%" in text:
                 broken.append(path.relative_to(root))
 
@@ -106,10 +106,13 @@ def test_unrendered_finds_leftover_markup(tmp_path):
     (tmp_path / "docs" / "a.md").write_text("Hello {{ name }}\n")
     (tmp_path / "b.toml").write_text("{% if x %}y{% endif %}\n")
     (tmp_path / "c.py").write_text("x = {'a': 1}\n")
+    (tmp_path / "d.pyc").write_bytes(b"\xff\xfe{{")
     assert unrendered(tmp_path) == ["b.toml", "docs/a.md"]
 
 
-def test_everything_is_rendered(project):
+def test_everything_is_rendered(tmp_path):
+    # Its own project: the shared one gets caches (.pyc) from the checks.
+    project = render(tmp_path)
     assert unrendered(project) == []
     assert (project / "src" / "parcel_tracker" / "__init__.py").read_text() == (
         '"""Tracks parcels."""\n'
@@ -147,9 +150,21 @@ def test_a_package_name_unlike_the_project_name(tmp_path):
     assert 'module-name = "tracker"' in (project / "pyproject.toml").read_text()
 
 
-def test_a_package_name_must_be_importable(tmp_path):
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"package_name": "parcel-tracker"},
+        {"package_name": "class"},
+        {"project_name": "Parcel.Tracker"},
+        {"project_name": "import"},
+        {"description": 'A "smart" tracker'},
+        {"author_name": "C:\\me"},
+    ],
+    ids=["hyphen", "keyword", "project-dot", "project-keyword", "quote", "backslash"],
+)
+def test_answers_that_would_break_the_project_are_refused(tmp_path, answers):
     with pytest.raises(ValueError):
-        render(tmp_path, package_name="parcel-tracker")
+        render(tmp_path, **answers)
 
 
 @pytest.mark.slow

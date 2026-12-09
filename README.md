@@ -34,7 +34,7 @@ guard for tests, `.env.example`, and skeletons of the README,
 
 ```sh
 uvx copier copy gh:michaldeco/dev-tools my-project   # asks a few questions
-cd my-project && git init && uv sync && make validate
+cd my-project && git init -b main && uv sync && make validate
 ```
 
 Later template changes reach a project with `uvx copier update` (it reads
