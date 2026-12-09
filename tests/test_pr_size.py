@@ -192,3 +192,34 @@ def test_a_missing_base_branch_is_explained(repo):
     result = CliRunner().invoke(app, ["--base", "nope"])
     assert result.exit_code == 1
     assert "does the branch 'nope' exist?" in result.stderr
+
+
+def test_a_rename_out_of_python_counts_the_code_removed(repo):
+    git("mv", "app.py", "app.txt")
+    git("commit", "-qm", "not Python any more")
+    assert "    2  app.py" in run().output  # x = 1 and y = 2 are gone
+
+
+def test_line_numbers_agree_with_git_despite_a_form_feed(repo):
+    # Doesn't tokenize, so non-blank lines count; \x0c must not shift them.
+    (repo / "app.py").write_text('a = 1\n\x0c\nx = """\n\ny = 2\n')
+    # y = 2 is unchanged; removed: x = 1, added: a = 1 and x = """.
+    assert "    3  app.py" in run().output
+
+
+def test_a_lone_carriage_return_does_not_shift_old_lines(repo):
+    git("switch", "-q", "main")
+    (repo / "cr.py").write_bytes(b"# x\ry\n\nc = 2\n")
+    git("add", "cr.py")
+    git("commit", "-qm", "cr")
+    git("switch", "-q", "feature")
+    git("merge", "-q", "main")
+    (repo / "cr.py").write_bytes(b"# x\ry\n\nc = 3\n")
+    assert "    2  cr.py" in run().output  # c = 2 removed, c = 3 added
+
+
+def test_a_missing_git_is_explained(repo, monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    result = CliRunner().invoke(app, [])
+    assert result.exit_code == 1
+    assert "git not found" in result.stderr

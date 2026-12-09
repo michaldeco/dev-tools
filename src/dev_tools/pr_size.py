@@ -162,11 +162,36 @@ def lines_of(source: str, path: str, warnings: list[str]) -> set[int]:
         return code_line_numbers(source)
     except (tokenize.TokenError, SyntaxError) as error:
         warnings.append(f"{path}: can't tokenize ({error}); counted its non-blank lines")
-        return {n for n, line in enumerate(source.splitlines(), 1) if line.strip()}
+        return {n for n, line in enumerate(lines(source), 1) if line.strip()}
+
+
+def lines(text: str) -> list[str]:
+    r"""The lines of a text as git numbers them: split at "\n" only.
+
+    str.splitlines also splits at a form feed, \r, \x1c-\x1e, \x85 and
+    \u2028, so its line numbers drift from git's on files containing them.
+
+    Parameters
+    ----------
+    text
+        Any text.
+
+    Returns
+    -------
+    list of str
+        Its lines; a final newline leaves an empty last item, which is
+        harmless here (a blank line is never code).
+
+    Examples
+    --------
+    >>> lines("a = 1\x0c\nb = 2\n")
+    ['a = 1\x0c', 'b = 2', '']
+    """
+    return text.split("\n")
 
 
 def git(*args: str, root: Path | None = None) -> str:
-    """Output of a git command.
+    r"""Output of a git command.
 
     Parameters
     ----------
@@ -178,21 +203,20 @@ def git(*args: str, root: Path | None = None) -> str:
     Returns
     -------
     str
-        What git printed (UTF-8, whatever the locale).
+        What git printed, decoded as UTF-8 whatever the locale, and with
+        no newline translation (a lone \r stays), exactly like `read`, so
+        a file's old and new versions number their lines the same way.
 
     Raises
     ------
     subprocess.CalledProcessError
-        If git fails (e.g. not a git repository, unknown branch).
+        If git fails (e.g. not a git repository, unknown branch); its
+        stderr is bytes.
+    FileNotFoundError
+        If git isn't installed.
     """
-    return subprocess.run(
-        ["git", *args],
-        cwd=root,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
-    ).stdout
+    output = subprocess.run(["git", *args], cwd=root, capture_output=True, check=True)
+    return output.stdout.decode("utf-8", "replace")
 
 
 def read(path: Path) -> str:
@@ -226,12 +250,11 @@ def old_source(root: Path, base: str, path: str) -> str:
     Returns
     -------
     str
-        Its text at base; empty if it didn't exist there (added on the branch).
+        Its text at base. The file must have existed there: callers know
+        from git's status (A, added) when it didn't, so a failure here is a
+        real error and propagates.
     """
-    try:
-        return git("show", f"{base}:{path}", root=root)
-    except subprocess.CalledProcessError:
-        return ""
+    return git("show", f"{base}:{path}", root=root)
 
 
 def changed_line_numbers(
@@ -258,7 +281,7 @@ def changed_line_numbers(
     removed: set[int] = set()
     added: set[int] = set()
     diff = git("diff", *DIFF_FLAGS, "-U0", base, "--", old_path, new_path, root=root)
-    for line in diff.splitlines():
+    for line in lines(diff):
         if line.startswith("@@"):  # @@ -start,count +start,count @@
             old, new = line.split()[1:3]
             removed |= hunk_lines(old)
@@ -266,8 +289,8 @@ def changed_line_numbers(
     return removed, added
 
 
-def changed_files(root: Path, base: str) -> list[tuple[str, str]]:
-    """The files changed since base, as (path at base, path now) pairs.
+def changed_files(root: Path, base: str) -> list[tuple[str, str, str]]:
+    """The files changed since base, as (status, path at base, path now).
 
     Parameters
     ----------
@@ -278,9 +301,13 @@ def changed_files(root: Path, base: str) -> list[tuple[str, str]]:
 
     Returns
     -------
-    list of (str, str)
-        One pair per file; both the same except for a rename. Read with
-        -z (NUL-separated), so spaces and non-ASCII names come through.
+    list of (str, str, str)
+        One entry per file: git's status letter (A added, D deleted, M
+        modified, R renamed, ...) and the two paths, the same except for a
+        rename. Read with -z (NUL-separated), so spaces and non-ASCII
+        names come through. A rename into or out of .py (a.py to a.txt)
+        is split into a deletion and an addition: Python code disappeared
+        or appeared, and only one side could be tokenized.
     """
     fields = git("diff", *DIFF_FLAGS, "--name-status", "-z", base, root=root).split("\0")
     pairs = []
@@ -288,10 +315,14 @@ def changed_files(root: Path, base: str) -> list[tuple[str, str]]:
     while i < len(fields) - 1:
         status = fields[i]
         if status[:1] in "RC":  # renamed or copied: status, old, new
-            pairs.append((fields[i + 1], fields[i + 2]))
+            old, new = fields[i + 1], fields[i + 2]
+            if old.endswith(".py") == new.endswith(".py"):
+                pairs.append((status[0], old, new))
+            else:
+                pairs += [("D", old, old), ("A", new, new)]
             i += 3
         else:
-            pairs.append((fields[i + 1], fields[i + 1]))
+            pairs.append((status, fields[i + 1], fields[i + 1]))
             i += 2
     return pairs
 
@@ -356,7 +387,9 @@ def measure(base_branch: str) -> Report:
     """Count the changed code lines in the current repository.
 
     Works from any folder inside the repository: paths are taken relative
-    to its root.
+    to its root. Stage moves (git mv, or git add -A on both paths), so git
+    sees them as renames: an unstaged mv counts as a deletion of the old
+    file and an untracked new one.
 
     Parameters
     ----------
@@ -374,17 +407,17 @@ def measure(base_branch: str) -> Report:
     untracked = git("ls-files", "--others", "--exclude-standard", "-z", root=root).split("\0")
     untracked = [path for path in untracked if path]
     report = Report()
-    # A new file is one whose old version is empty and whose every line is added.
-    pairs = changed_files(root, base) + [(path, path) for path in untracked]
-    for old_path, new_path in sorted(pairs, key=lambda pair: pair[1]):
+    # "?" (untracked): a new file whose every line is added.
+    entries = changed_files(root, base) + [("?", path, path) for path in untracked]
+    for status, old_path, new_path in sorted(entries, key=lambda entry: entry[2]):
         if not new_path.endswith(".py"):
             continue
         new = read(root / new_path)
+        old = "" if status in ("A", "?") else old_source(root, base, old_path)
         removed: set[int]
-        if new_path in untracked:
-            old, removed, added = "", set(), set(range(1, len(new.splitlines()) + 1))
+        if status == "?":
+            removed, added = set(), set(range(1, len(lines(new)) + 1))
         else:
-            old = old_source(root, base, old_path)
             removed, added = changed_line_numbers(root, base, old_path, new_path)
         count = len(removed & lines_of(old, old_path, report.warnings))
         count += len(added & lines_of(new, new_path, report.warnings))
@@ -393,7 +426,7 @@ def measure(base_branch: str) -> Report:
     # The whole diff, for reference: tracked changes plus new text files' lines.
     numstat = git("diff", *DIFF_FLAGS, "--numstat", base, root=root)
     report.all_lines = sum(
-        int(n) for line in numstat.splitlines() for n in line.split()[:2] if n.isdigit()
+        int(n) for line in lines(numstat) for n in line.split()[:2] if n.isdigit()
     )
     for path in untracked:
         data = (root / path).read_bytes() if (root / path).is_file() else b""
@@ -418,13 +451,17 @@ def measure_or_exit(base: str) -> Report:
     Raises
     ------
     typer.Exit
-        With code 1 if git fails: not a git repository, or no such branch
+        With code 1 if git is missing or fails: not a git repository, or no such branch
         (e.g. a CI checkout with only origin/main: try --base origin/main).
     """
     try:
         return measure(base)
+    except FileNotFoundError as error:
+        typer.echo("pr-size: git not found; is it installed and on PATH?", err=True)
+        raise typer.Exit(1) from error
     except subprocess.CalledProcessError as error:
-        typer.echo(f"pr-size: git {error.cmd[1]} failed: {error.stderr.strip()}", err=True)
+        message = error.stderr.decode("utf-8", "replace").strip()
+        typer.echo(f"pr-size: git {error.cmd[1]} failed: {message}", err=True)
         typer.echo(f"Is this a git repository, and does the branch {base!r} exist?", err=True)
         raise typer.Exit(1) from error
 
