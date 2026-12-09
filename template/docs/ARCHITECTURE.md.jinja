@@ -1,0 +1,35 @@
+# Architecture
+
+How the parts of {{ project_name }} fit together. What is planned and why is
+in [PLAN.md](PLAN.md); here ✅ marks what exists, the rest is planned.
+
+## Overview
+
+A diagram of the main flow: inputs, components, outputs.
+
+    input ──► component ──► output
+
+## Components and their contracts
+
+Each component talks to the others only through the shared types and the
+contracts below (in Python, `Protocol` classes), so it can be replaced
+without touching the rest, and its tests check the contract.
+
+| Component | In | Out | Status |
+|---|---|---|---|
+| | | | |
+
+## Data and state
+
+Where each piece of state lives, and which store is the source of truth.
+Anything else (a spreadsheet, a chat message) is a view of it.
+
+## Outside services
+
+What the project talks to (APIs, files, other systems), which module does
+it, and how the tests replace it (fakes, recorded responses). Tests never
+use the network: `tests/conftest.py` refuses every connection.
+
+## Design decisions
+
+Dated, with the reason, so they can be revisited when the reason changes.

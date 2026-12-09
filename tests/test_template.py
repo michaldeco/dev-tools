@@ -116,6 +116,11 @@ def test_everything_is_rendered(project):
     )
 
 
+def test_the_docs_skeletons_name_the_project(project):
+    for doc in ("README.md", "docs/PLAN.md", "docs/ARCHITECTURE.md"):
+        assert "parcel-tracker" in (project / doc).read_text(encoding="utf-8")
+
+
 def test_the_answers_are_saved_for_copier_update(project):
     answers = (project / ".copier-answers.yml").read_text()
     assert "project_name: parcel-tracker" in answers and "_src_path:" in answers

@@ -29,7 +29,8 @@ In a Makefile: `loc: ; uv run pr-size`.
 A new Python project with the standard settings already in place:
 ruff (with numpy docstring rules), black, mypy, pytest with doctests,
 interrogate at 100%, a Makefile (`make validate`, `make loc`), a network
-guard for tests, `.env.example`, README and `docs/PLAN.md` skeletons.
+guard for tests, `.env.example`, and skeletons of the README,
+`docs/PLAN.md` and `docs/ARCHITECTURE.md`.
 
 ```sh
 uvx copier copy gh:michaldeco/dev-tools my-project   # asks a few questions
