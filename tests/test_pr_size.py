@@ -1,3 +1,4 @@
+import os
 import textwrap
 
 import pytest
@@ -66,6 +67,24 @@ def measured(monkeypatch):
     return bases
 
 
+def test_a_string_that_starts_a_longer_statement_is_code():
+    source = '''\
+        """SELECT a
+        FROM t
+        """.format(x)
+        '''
+    assert code_lines(source) == [1, 2, 3]
+
+
+def test_a_docstring_in_two_concatenated_parts_is_not_code():
+    source = """\
+        def f():
+            "Part one, " "part two."  # a comment after it
+            return 1
+        """
+    assert code_lines(source) == [1, 3]
+
+
 def test_the_options_default_to_main_and_200(measured):
     result = run()
     assert measured == ["main"] and "(limit ~200)" in result.output
@@ -97,6 +116,9 @@ def test_the_help_page_works():
 def repo(tmp_path, monkeypatch):
     """A git repository with one commit on main, checked out on a branch."""
     monkeypatch.chdir(tmp_path)
+    # Not the developer's git config (commit signing, hooks, colours).
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for name, value in [("NAME", "Test"), ("EMAIL", "test@example.com")]:
         monkeypatch.setenv(f"GIT_AUTHOR_{name}", value)
         monkeypatch.setenv(f"GIT_COMMITTER_{name}", value)
@@ -125,3 +147,48 @@ def test_only_changed_code_lines_count(repo):
 def test_no_changes_count_zero(repo):
     out = run("--limit", "150").output
     assert "    0  code lines changed (limit ~150); 0 lines in the whole diff" in out
+
+
+def test_it_counts_the_same_from_a_subfolder(repo):
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "mod.py").write_text("a = 1\n")
+    (repo / "app.py").write_text('"""The app."""\n\nx = 1\ny = 2\nz = 3\n')
+    os.chdir(repo / "pkg")
+    out = run().output
+    assert "    1  app.py" in out and "    1  pkg/mod.py" in out
+
+
+def test_odd_file_names_and_binary_files_are_handled(repo):
+    (repo / "my module.py").write_text("a = 1\n")
+    (repo / "zpráva.py").write_text("b = 'á'\n")
+    (repo / "photo.png").write_bytes(b"\x89PNG\0\xff\xfe")
+    out = run().output
+    assert "    1  my module.py" in out and "    1  zpráva.py" in out
+    assert "    2  code lines changed" in out
+
+
+def test_a_colour_forcing_git_config_changes_nothing(repo):
+    git("config", "color.ui", "always")
+    (repo / "app.py").write_text('"""The app."""\n\nx = 1\ny = 2\nz = 3\n')
+    assert "    1  app.py" in run().output
+
+
+def test_a_renamed_file_counts_only_its_changes(repo):
+    git("mv", "app.py", "core.py")
+    (repo / "core.py").write_text('"""The app."""\n\nx = 1\ny = 2\nz = 3\n')
+    git("commit", "-qam", "rename")
+    assert "    1  core.py" in run().output
+
+
+def test_a_file_that_does_not_tokenize_is_counted_with_a_warning(repo):
+    (repo / "wip.py").write_text('x = """unfinished\n\ny = 2\n')
+    result = CliRunner().invoke(app, [])
+    assert result.exit_code == 0
+    assert "    2  wip.py" in result.stdout
+    assert "wip.py: can't tokenize" in result.stderr
+
+
+def test_a_missing_base_branch_is_explained(repo):
+    result = CliRunner().invoke(app, ["--base", "nope"])
+    assert result.exit_code == 1
+    assert "does the branch 'nope' exist?" in result.stderr
