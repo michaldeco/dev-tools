@@ -41,6 +41,11 @@ Later template changes reach a project with `uvx copier update` (it reads
 `.copier-answers.yml`). It merges them with the project's own edits, and
 marks a conflict where both changed the same lines.
 
+## Notes
+
+- [SQL formatters](docs/sql-formatters.md): which one a repository uses, and
+  when to switch to a shared one.
+
 ## Planned
 
 - TypeScript support in `pr-size`.
