@@ -36,8 +36,9 @@ next line).
 **Switch to SQLFluff when** a repository without Node (a Python one) needs SQL
 formatting, or two or more repositories have SQL: then one shared tool and one
 shared config are worth its setup. Also when prettier-plugin-sql-cst keeps
-failing on new syntax. A formatter only changes layout, so switching means a
-single reformat commit.
+failing on new syntax; one such failure so far: pgTAP's `is()` has to be
+written `"is"(...)` (see the quirks below). A formatter only changes layout,
+so switching means a single reformat commit.
 
 ## The options
 
@@ -50,8 +51,19 @@ single reformat commit.
 
 ## prettier-plugin-sql-cst quirks
 
-- pgTAP's `is()` must be written `"is"(...)`: a bare `is` parses as the
-  keyword (`is null`) and the file fails to format.
+- **pgTAP's `is()` must be written `"is"(...)`** (open issue, found
+  2026-12-15 in supplier-shortlist with prettier-plugin-sql-cst 0.26.2 /
+  sql-parser-cst 0.46.1). A bare `is` parses as the keyword (`x is null`),
+  and the file fails to format. Postgres itself runs a bare
+  `select is(1, 1, '…')`, and SQLFluff parses it. Why it matters: `is()` is
+  pgTAP's most-used check, the quoted form looks like a mistake to readers,
+  and every test author has to learn the rule (supplier-shortlist explains
+  it in a comment at the top of each test file). Decided 2026-12-15: it
+  counts as one more reason to switch to SQLFluff (see "Choice so far");
+  until then the quoted form stays. Not taken: an upstream report (no issue
+  in nene/sql-parser-cst or nene/prettier-plugin-sql-cst on 2026-12-15; the
+  smallest failing case is `select is(1, 1);`), and leaving the tests out of
+  Prettier, which would give up formatting for all of them over one name.
 - A blank line after an end-of-line comment is dropped: put such comments on
   their own line.
 - SQL inside `$$ … $$` strings (pgTAP's `throws_ok($$ insert … $$, …)`) stays
