@@ -34,7 +34,12 @@ BATTERY_PROFILE = "power-saver"
 BOOST_PROFILE = "performance"
 
 CONFIRM_SECONDS = 5
-"""How long TLP may take to apply a profile; it does so in the background."""
+"""How long TLP may take to apply a profile (in the background, usually 1-2 s)."""
+
+RETRY_SECONDS = 30
+"""Pause before trying again to end a boost, when TLP refused or a job still
+holds a profile. Every try starts Python processes (tlpctl), and a job can run
+for hours."""
 
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 """From systemd, Ctrl+C, and a closed terminal."""
@@ -79,7 +84,7 @@ class LoadDetector:
         Returns
         -------
         bool
-            True if a load has just started or ended (see `loaded`).
+            True if a load has just started.
         """
         changing = usage < self.calm if self.loaded else usage >= self.busy
         self.streak_s = self.streak_s + INTERVAL_S if changing else 0
@@ -87,7 +92,7 @@ class LoadDetector:
             return False
         self.loaded = not self.loaded
         self.streak_s = 0
-        return True
+        return self.loaded
 
 
 def on_ac() -> bool:
@@ -174,11 +179,13 @@ def set_profile(profile: str, reason: str) -> bool:
     bool
         Whether the profile is now active.
     """
-    done = tlpctl("set", profile) is not None
-    deadline = time.monotonic() + CONFIRM_SECONDS
-    while done and tlpctl("get") != profile:
-        done = time.monotonic() < deadline
-        time.sleep(0.2)
+    done = False
+    if tlpctl("set", profile) is not None:
+        for _ in range(CONFIRM_SECONDS):
+            time.sleep(1)
+            if tlpctl("get") == profile:
+                done = True
+                break
     print(f"{reason}: {profile} {'is on' if done else 'could not be set'}", flush=True)
     return done
 
@@ -207,11 +214,17 @@ class PowerBoost:
         until it is confirmed to be off again. It tells this boost from a
         performance profile picked by hand, also after a crash or a logout
         (when TLP refuses the switch back): the next run finishes the job.
+
+    Attributes
+    ----------
+    retry_in_s
+        Seconds left before the next try to end a boost.
     """
 
     def __init__(self, detector: LoadDetector, marker: Path) -> None:
         self.detector = detector
         self.marker = marker
+        self.retry_in_s = 0
 
     def step(self, usage: float, charging: bool) -> None:
         """React to the last interval.
@@ -225,10 +238,14 @@ class PowerBoost:
         """
         if not charging:
             self.detector.reset()
-        elif self.detector.update(usage) and self.detector.loaded:
+        elif self.detector.update(usage):
             self.start()
-        # On every step, not only when a load ends: a failed switch is retried.
-        if self.marker.exists() and not self.detector.loaded:
+        # Not only at the moment a load ends: a failed switch is retried.
+        if self.detector.loaded:
+            self.retry_in_s = 0
+        elif self.retry_in_s > 0:
+            self.retry_in_s -= INTERVAL_S
+        else:
             self.end(charging)
 
     def start(self) -> None:
@@ -243,7 +260,7 @@ class PowerBoost:
         set_profile(BOOST_PROFILE, "sustained load")
 
     def end(self, charging: bool, stopping: bool = False) -> None:
-        """Turn performance off if it is still on; the marker stays if that fails.
+        """End the boost, if one is on; the marker stays if that fails.
 
         Parameters
         ----------
@@ -254,18 +271,21 @@ class PowerBoost:
             running job (`tlpctl launch`) is waited for, because setting a
             profile cancels all holds.
         """
+        if not self.marker.exists():
+            return
+        self.retry_in_s = RETRY_SECONDS
+        if not stopping and tlpctl("list-holds") != "":
+            return
         current = tlpctl("get")
-        if current is None or (not stopping and tlpctl("list-holds") != ""):
+        if current is None:
             return
         if current == BOOST_PROFILE:
             target = BASE_PROFILE if charging else BATTERY_PROFILE
-        elif charging:
-            self.marker.unlink()  # changed by hand meanwhile
-            return
         else:
-            # TLP switched when the charger was unplugged, but still remembers
-            # performance as set by hand and would return to it after the next
-            # hold. Setting the active profile again replaces that memory.
+            # Already switched, by hand or by TLP after the charger changed.
+            # TLP's own switch leaves performance remembered as set by hand,
+            # and TLP would return to it after the next hold. Setting the
+            # active profile again replaces that memory.
             target = current
         if set_profile(target, "stopping" if stopping else "boost over"):
             self.marker.unlink()
@@ -305,5 +325,4 @@ def main(
             usage = 100 * (1 - (idle - last_idle) / max(total - last_total, 1))
             boost.step(usage, on_ac())
     finally:
-        if boost.marker.exists():
-            boost.end(on_ac(), stopping=True)
+        boost.end(on_ac(), stopping=True)

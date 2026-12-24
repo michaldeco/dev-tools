@@ -18,8 +18,9 @@ plugged in or out. It can't react to load, so `power-boost` adds that:
 
 Every 5 seconds it compares the CPU counters in `/proc/stat` with the last
 ones, which gives the average use of all cores over those 5 seconds. It calls
-`tlpctl` only when a load starts or ends, or to retry a failed switch back. No root rights are needed: TLP lets
-the logged-in user change the profile, as the desktop's power menu does.
+`tlpctl` only to start a boost, or to end one (every 30 seconds until that
+works). No root rights are needed: TLP lets the logged-in user change the
+profile, as the desktop's power menu does.
 
 While a boost is on, the file `~/.local/state/power-boost/boosted` exists. It
 is removed only when performance is confirmed to be off again, so a boost left

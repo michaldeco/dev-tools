@@ -6,6 +6,7 @@ from dev_tools.power_boost import (
     BUSY_SECONDS,
     CALM_SECONDS,
     INTERVAL_S,
+    RETRY_SECONDS,
     LoadDetector,
     PowerBoost,
     app,
@@ -14,6 +15,7 @@ from dev_tools.power_boost import (
 
 BUSY_STEPS = BUSY_SECONDS // INTERVAL_S
 CALM_STEPS = CALM_SECONDS // INTERVAL_S
+RETRY_STEPS = RETRY_SECONDS // INTERVAL_S + 1
 
 
 class FakeTlp:
@@ -41,6 +43,7 @@ class FakeTlp:
 def tlp(monkeypatch):
     fake = FakeTlp()
     monkeypatch.setattr(power_boost, "tlpctl", fake)
+    monkeypatch.setattr(power_boost.time, "sleep", lambda _: None)
     return fake
 
 
@@ -83,7 +86,7 @@ def test_a_refused_switch_back_is_retried(boost, tlp):
     run(boost, 5, CALM_STEPS)
     assert tlp.profile == "performance"
     tlp.refuses = False
-    run(boost, 5, 1)
+    run(boost, 5, RETRY_STEPS)
     assert tlp.profile == "balanced"
 
 
@@ -100,7 +103,7 @@ def test_a_running_job_keeps_its_hold(boost, tlp):
     run(boost, 5, CALM_STEPS)
     assert (tlp.profile, tlp.holds) == ("performance", "Hold: performance")
     tlp.holds = ""
-    run(boost, 5, 1)
+    run(boost, 5, RETRY_STEPS)
     assert tlp.profile == "balanced"
 
 
@@ -110,6 +113,13 @@ def test_unplugging_ends_the_boost_for_good(boost, tlp, profile):
     tlp.profile = profile  # TLP's own switch, or a boost that came just after it
     run(boost, 90, 1, charging=False)
     assert (tlp.profile, tlp.set_by_hand) == ("power-saver", "power-saver")
+
+
+def test_a_short_unplugging_does_not_leave_performance_remembered(boost, tlp):
+    run(boost, 90, BUSY_STEPS)
+    tlp.profile = "balanced"  # unplugged and plugged in again between two steps
+    run(boost, 5, CALM_STEPS)
+    assert tlp.set_by_hand == "balanced"
 
 
 def test_calm_must_be_lower_than_busy():
