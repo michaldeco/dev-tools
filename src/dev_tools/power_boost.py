@@ -4,9 +4,9 @@ TLP picks the base profile from the power source; this adds a boost on top.
 Setup, behaviour and the reasons for its limits: docs/power-boost.md.
 """
 
+import os
 import signal
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Annotated
@@ -30,7 +30,14 @@ CALM_SECONDS = 60
 """How long calm must last before the load counts as over."""
 
 BASE_PROFILE = "balanced"
+BATTERY_PROFILE = "power-saver"
 BOOST_PROFILE = "performance"
+
+CONFIRM_SECONDS = 5
+"""How long TLP may take to apply a profile; it does so in the background."""
+
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+"""From systemd, Ctrl+C, and a closed terminal."""
 
 POWER_SUPPLIES = Path("/sys/class/power_supply")
 
@@ -89,11 +96,15 @@ def on_ac() -> bool:
     Returns
     -------
     bool
-        False also when the machine reports no charger at all.
+        The state of the first "Mains" supply; False if there is none.
+        Laptops that report a USB-C charger only as "USB" aren't supported.
     """
     for supply in POWER_SUPPLIES.iterdir():
-        if (supply / "type").read_text().strip() == "Mains":
-            return (supply / "online").read_text().strip() == "1"
+        try:
+            if (supply / "type").read_text().strip() == "Mains":
+                return (supply / "online").read_text().strip() == "1"
+        except OSError:  # unplugged since it was listed, e.g. a wireless mouse
+            continue
     return False
 
 
@@ -121,46 +132,67 @@ def cpu_times(stat: str) -> tuple[int, int]:
     return fields[3] + fields[4], sum(fields)
 
 
-def get_profile() -> str:
-    """The active power profile.
+def tlpctl(*args: str) -> str | None:
+    """Run a tlpctl command.
+
+    Parameters
+    ----------
+    *args
+        The command and its arguments.
 
     Returns
     -------
-    str
-        For example "balanced"; empty if tlpctl can't tell.
+    str or None
+        What it printed; None if it failed, with the reason in the log.
     """
-    result = subprocess.run(["tlpctl", "get"], capture_output=True, text=True, timeout=30)
+    command = ["tlpctl", *args]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        details = (getattr(error, "stderr", None) or "").strip()
+        print(f"{error} {details}", flush=True)
+        return None
     return result.stdout.strip()
 
 
-def switch(expected: str, target: str, reason: str) -> bool:
-    """Change the profile, unless someone else has changed it meanwhile.
+def set_profile(profile: str, reason: str) -> bool:
+    """Set the power profile and wait until it is active.
 
     Sets the profile instead of holding it (`tlpctl launch`): when a hold
-    ends, TLP goes back to the last profile picked by hand, which can be the
+    ends, TLP goes back to the last profile set by hand, which can be the
     wrong one after the charger was plugged in or out (TLP 1.11, 2026-12-24).
 
     Parameters
     ----------
-    expected
-        The profile that must be active; any other one was picked by hand.
-    target
-        The profile to change to.
+    profile
+        The profile to set.
     reason
         Why, for the log.
 
     Returns
     -------
     bool
-        Whether the profile was changed.
+        Whether the profile is now active.
     """
-    current = get_profile()
-    if current != expected:
-        print(f"{reason}: profile is {current!r}, leaving it alone", flush=True)
-        return False
-    result = subprocess.run(["tlpctl", "set", target], timeout=30)
-    print(f"{reason}: {expected} -> {target} (exit {result.returncode})", flush=True)
-    return result.returncode == 0
+    done = tlpctl("set", profile) is not None
+    deadline = time.monotonic() + CONFIRM_SECONDS
+    while done and tlpctl("get") != profile:
+        done = time.monotonic() < deadline
+        time.sleep(0.2)
+    print(f"{reason}: {profile} {'is on' if done else 'could not be set'}", flush=True)
+    return done
+
+
+def default_marker() -> Path:
+    """Where the marker of a running boost is kept.
+
+    Returns
+    -------
+    Path
+        A file in the user's state folder, which outlives a logout.
+    """
+    state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
+    return Path(state) / "power-boost" / "boosted"
 
 
 class PowerBoost:
@@ -170,16 +202,16 @@ class PowerBoost:
     ----------
     detector
         Decides what counts as a load.
-
-    Attributes
-    ----------
-    boosted
-        Whether the performance profile was turned on here, not by hand.
+    marker
+        A file that exists from just before performance is turned on here
+        until it is confirmed to be off again. It tells this boost from a
+        performance profile picked by hand, also after a crash or a logout
+        (when TLP refuses the switch back): the next run finishes the job.
     """
 
-    def __init__(self, detector: LoadDetector) -> None:
+    def __init__(self, detector: LoadDetector, marker: Path) -> None:
         self.detector = detector
-        self.boosted = False
+        self.marker = marker
 
     def step(self, usage: float, charging: bool) -> None:
         """React to the last interval.
@@ -189,29 +221,54 @@ class PowerBoost:
         usage
             Average CPU use over the interval, in percent.
         charging
-            Whether the charger is connected. On battery the boost is only
-            forgotten: TLP has already chosen the battery profile.
+            Whether the charger is connected.
         """
         if not charging:
             self.detector.reset()
-            self.boosted = False
-        elif self.detector.update(usage):
-            if self.detector.loaded:
-                self.boosted = switch(BASE_PROFILE, BOOST_PROFILE, "sustained load")
-            else:
-                self.end_boost("load ended")
+        elif self.detector.update(usage) and self.detector.loaded:
+            self.start()
+        # On every step, not only when a load ends: a failed switch is retried.
+        if self.marker.exists() and not self.detector.loaded:
+            self.end(charging)
 
-    def end_boost(self, reason: str) -> None:
-        """Go back to the base profile if the boost is on.
+    def start(self) -> None:
+        """Turn performance on, unless the profile was picked by hand or by a job."""
+        if self.marker.exists():
+            return  # the last boost could not be ended yet, so it goes on
+        if tlpctl("get") != BASE_PROFILE or tlpctl("list-holds") != "":
+            print("sustained load: not in plain balanced, leaving it alone", flush=True)
+            return
+        self.marker.parent.mkdir(parents=True, exist_ok=True)
+        self.marker.touch()
+        set_profile(BOOST_PROFILE, "sustained load")
+
+    def end(self, charging: bool, stopping: bool = False) -> None:
+        """Turn performance off if it is still on; the marker stays if that fails.
 
         Parameters
         ----------
-        reason
-            Why, for the log.
+        charging
+            Whether the charger is connected.
+        stopping
+            Whether this is the last chance. Otherwise a profile held by a
+            running job (`tlpctl launch`) is waited for, because setting a
+            profile cancels all holds.
         """
-        if self.boosted:
-            self.boosted = False
-            switch(BOOST_PROFILE, BASE_PROFILE, reason)
+        current = tlpctl("get")
+        if current is None or (not stopping and tlpctl("list-holds") != ""):
+            return
+        if current == BOOST_PROFILE:
+            target = BASE_PROFILE if charging else BATTERY_PROFILE
+        elif charging:
+            self.marker.unlink()  # changed by hand meanwhile
+            return
+        else:
+            # TLP switched when the charger was unplugged, but still remembers
+            # performance as set by hand and would return to it after the next
+            # hold. Setting the active profile again replaces that memory.
+            target = current
+        if set_profile(target, "stopping" if stopping else "boost over"):
+            self.marker.unlink()
 
 
 app = typer.Typer(add_completion=False)
@@ -232,19 +289,21 @@ def main(
     Runs until stopped, normally as a systemd user service. Needs TLP with
     its profile daemon (tlp-pd). Boosts only on AC and only from the
     balanced profile.
-    """
-    boost = PowerBoost(LoadDetector(busy, calm))
-    # systemd stops a service with SIGTERM; exit normally, so `finally` runs.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    """  # noqa: DOC501 - this text is the --help output
+    if calm >= busy:
+        raise typer.BadParameter(f"--calm ({calm:g}) must be lower than --busy ({busy:g}).")
+    # Blocked signals wait until sigtimedwait asks for them, so a stop never
+    # lands in the middle of a switch.
+    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    boost = PowerBoost(LoadDetector(busy, calm), default_marker())
     stat = Path("/proc/stat")
     idle, total = cpu_times(stat.read_text())
     try:
-        while True:
-            time.sleep(INTERVAL_S)
+        while signal.sigtimedwait(STOP_SIGNALS, INTERVAL_S) is None:
             last_idle, last_total = idle, total
             idle, total = cpu_times(stat.read_text())
             usage = 100 * (1 - (idle - last_idle) / max(total - last_total, 1))
             boost.step(usage, on_ac())
     finally:
-        if on_ac():
-            boost.end_boost("stopping")
+        if boost.marker.exists():
+            boost.end(on_ac(), stopping=True)

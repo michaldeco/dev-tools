@@ -18,8 +18,16 @@ plugged in or out. It can't react to load, so `power-boost` adds that:
 
 Every 5 seconds it compares the CPU counters in `/proc/stat` with the last
 ones, which gives the average use of all cores over those 5 seconds. It calls
-`tlpctl` only when a load starts or ends. No root rights are needed: TLP lets
+`tlpctl` only when a load starts or ends, or to retry a failed switch back. No root rights are needed: TLP lets
 the logged-in user change the profile, as the desktop's power menu does.
+
+While a boost is on, the file `~/.local/state/power-boost/boosted` exists. It
+is removed only when performance is confirmed to be off again, so a boost left
+on by a crash or a logout is ended by the next run.
+
+A job started with `tlpctl launch` keeps its profile: `power-boost` waits for
+it to finish before ending a boost, and doesn't start one meanwhile. Only
+stopping `power-boost` during a boost cancels it.
 
 ## Setup
 
@@ -74,7 +82,8 @@ ExecStart=
 ExecStart=%h/.local/bin/power-boost --busy 25 --calm 10
 ```
 
-Keep `--calm` below `--busy`, or the profile flips back and forth.
+`--calm` must be below the CPU use of the job, or the boost ends while the job
+still runs. The command refuses a `--calm` that isn't lower than `--busy`.
 
 To try it without the service, run `power-boost` in a terminal; Ctrl+C stops
 it and ends a boost.
@@ -103,4 +112,9 @@ Decided 2026-12-24:
 - **CPU only.** Asking the NVIDIA GPU for its load every few seconds could keep
   it from sleeping. For GPU jobs use `tlpctl launch`.
 - **All cores together**, so a job on one or two cores of 16 doesn't count.
-  Lower `--busy` if it should.
+  Lower both `--busy` and `--calm` if it should: one busy core of 16 is about
+  6 %, so for example `--busy 5 --calm 3`.
+- **Written for my laptop**, where a USB-C charger also shows up as a "Mains"
+  supply. On a laptop that reports it only as "USB", the boost never starts.
+- **Performance picked by hand during a boost ends with it.** The profile looks
+  the same as the boost's own, so the two can't be told apart.

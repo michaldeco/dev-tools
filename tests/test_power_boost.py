@@ -1,4 +1,5 @@
 import pytest
+from typer.testing import CliRunner
 
 from dev_tools import power_boost
 from dev_tools.power_boost import (
@@ -7,25 +8,45 @@ from dev_tools.power_boost import (
     INTERVAL_S,
     LoadDetector,
     PowerBoost,
+    app,
+    on_ac,
 )
 
 BUSY_STEPS = BUSY_SECONDS // INTERVAL_S
 CALM_STEPS = CALM_SECONDS // INTERVAL_S
 
 
+class FakeTlp:
+    """A stand-in for tlpctl, so tests never change the real power profile."""
+
+    def __init__(self):
+        self.profile = "balanced"
+        self.set_by_hand = "balanced"  # what TLP returns to after a hold
+        self.holds = ""
+        self.refuses = False
+
+    def __call__(self, command, profile=None):
+        if command == "get":
+            return self.profile
+        if command == "list-holds":
+            return self.holds
+        if self.refuses:
+            return None
+        self.profile = self.set_by_hand = profile
+        self.holds = ""
+        return ""
+
+
 @pytest.fixture
 def tlp(monkeypatch):
-    """A stand-in for TLP, so tests never change the real power profile."""
-    state = {"profile": "balanced"}
+    fake = FakeTlp()
+    monkeypatch.setattr(power_boost, "tlpctl", fake)
+    return fake
 
-    def switch(expected, target, reason):
-        if state["profile"] != expected:
-            return False
-        state["profile"] = target
-        return True
 
-    monkeypatch.setattr(power_boost, "switch", switch)
-    return state
+@pytest.fixture
+def boost(tlp, tmp_path):
+    return PowerBoost(LoadDetector(), tmp_path / "state" / "boosted")
 
 
 def run(boost, usage, steps, charging=True):
@@ -33,33 +54,83 @@ def run(boost, usage, steps, charging=True):
         boost.step(usage, charging)
 
 
-def test_boosts_during_a_sustained_load_and_goes_back_after(tlp):
-    boost = PowerBoost(LoadDetector())
+def test_boosts_during_a_sustained_load_and_goes_back_after(boost, tlp):
     run(boost, 90, BUSY_STEPS - 1)
-    assert tlp["profile"] == "balanced"
+    assert tlp.profile == "balanced"
     run(boost, 90, 1)
-    assert tlp["profile"] == "performance"
+    assert tlp.profile == "performance"
     run(boost, 5, CALM_STEPS - 1)
-    assert tlp["profile"] == "performance"
+    assert tlp.profile == "performance"
     run(boost, 5, 1)
-    assert tlp["profile"] == "balanced"
+    assert tlp.profile == "balanced"
 
 
-def test_a_profile_picked_by_hand_is_left_alone(tlp):
-    tlp["profile"] = "power-saver"
-    boost = PowerBoost(LoadDetector())
+def test_a_profile_picked_by_hand_is_left_alone(boost, tlp):
+    tlp.profile = "power-saver"
     run(boost, 90, BUSY_STEPS)
     run(boost, 5, CALM_STEPS)
-    assert tlp["profile"] == "power-saver"
+    assert tlp.profile == "power-saver"
 
 
-def test_no_boost_on_battery(tlp):
-    run(PowerBoost(LoadDetector()), 90, BUSY_STEPS * 2, charging=False)
-    assert tlp["profile"] == "balanced"
+def test_no_boost_on_battery(boost, tlp):
+    run(boost, 90, BUSY_STEPS * 2, charging=False)
+    assert tlp.profile == "balanced"
+
+
+def test_a_refused_switch_back_is_retried(boost, tlp):
+    run(boost, 90, BUSY_STEPS)
+    tlp.refuses = True
+    run(boost, 5, CALM_STEPS)
+    assert tlp.profile == "performance"
+    tlp.refuses = False
+    run(boost, 5, 1)
+    assert tlp.profile == "balanced"
+
+
+def test_the_next_run_ends_a_boost_that_was_left_on(boost, tlp):
+    run(boost, 90, BUSY_STEPS)
+    run(PowerBoost(LoadDetector(), boost.marker), 5, 1)
+    assert tlp.profile == "balanced"
+    assert not boost.marker.exists()
+
+
+def test_a_running_job_keeps_its_hold(boost, tlp):
+    run(boost, 90, BUSY_STEPS)
+    tlp.holds = "Hold: performance"
+    run(boost, 5, CALM_STEPS)
+    assert (tlp.profile, tlp.holds) == ("performance", "Hold: performance")
+    tlp.holds = ""
+    run(boost, 5, 1)
+    assert tlp.profile == "balanced"
+
+
+@pytest.mark.parametrize("profile", ["power-saver", "performance"])
+def test_unplugging_ends_the_boost_for_good(boost, tlp, profile):
+    run(boost, 90, BUSY_STEPS)
+    tlp.profile = profile  # TLP's own switch, or a boost that came just after it
+    run(boost, 90, 1, charging=False)
+    assert (tlp.profile, tlp.set_by_hand) == ("power-saver", "power-saver")
+
+
+def test_calm_must_be_lower_than_busy():
+    result = CliRunner().invoke(app, ["--busy", "5"])
+    assert result.exit_code == 2
+
+
+def test_a_supply_that_disappears_is_skipped(tmp_path, monkeypatch):
+    monkeypatch.setattr(power_boost, "POWER_SUPPLIES", tmp_path)
+    (tmp_path / "mouse").mkdir()  # listed, but its files are gone
+    (tmp_path / "AC").mkdir()
+    (tmp_path / "AC/type").write_text("Mains\n")
+    (tmp_path / "AC/online").write_text("1\n")
+    monkeypatch.setattr(
+        type(tmp_path), "iterdir", lambda _: iter([tmp_path / "mouse", tmp_path / "AC"])
+    )
+    assert on_ac()
 
 
 @pytest.mark.skip(reason="TODO(exercise)")
-def test_a_pause_in_the_load_does_not_end_the_boost(tlp):
+def test_a_pause_in_the_load_does_not_end_the_boost(boost, tlp):
     # TODO(exercise): show that calm has to last CALM_SECONDS in one go.
     # 1. Start a boost, as in the first test.
     # 2. Be calm for one step less than needed, then use 30 % for one step
