@@ -24,6 +24,12 @@ uv run pr-size --base develop --limit 300
 
 In a Makefile: `loc: ; uv run pr-size`.
 
+## power-boost
+
+Performance power profile on a Linux laptop (with TLP) while the CPU is under
+sustained load, balanced again afterwards. Optional; runs as a systemd user
+service. Setup, usage and limits: [docs/power-boost.md](docs/power-boost.md).
+
 ## Project template
 
 A new Python project with the standard settings already in place:
