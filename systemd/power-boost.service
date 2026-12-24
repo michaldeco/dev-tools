@@ -2,6 +2,9 @@
 Description=Performance power profile while the CPU is under sustained load
 
 [Service]
+# Created by `uv tool install` (docs/power-boost.md): a link to an installed
+# copy of this package. Not run from a clone: the service would then depend on
+# the clone's place, its checked-out branch and its .venv.
 ExecStart=%h/.local/bin/power-boost
 Restart=on-failure
 RestartSec=10

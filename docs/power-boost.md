@@ -52,6 +52,12 @@ Needs TLP 1.11 with its profile daemon (`tlp-pd`), and systemd.
    systemctl --user enable --now power-boost
    ```
 
+   `uv tool install` builds the package in an environment of its own and links
+   its commands, named in `[project.scripts]` in `pyproject.toml`, into
+   `~/.local/bin`. So `~/.local/bin/power-boost` runs that installed copy, not
+   the clone: after a change in the repository, run
+   `uv tool upgrade dev-tools` and restart the service.
+
 ## Usage
 
 ```sh
