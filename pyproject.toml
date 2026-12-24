@@ -5,7 +5,7 @@ description = "Shared development tools for michaldeco's repositories: PR size c
 readme = "README.md"
 authors = [{ name = "Michal Dečo" }]
 license = "MIT"
-# Older than the projects using it (3.14), so it can serve older ones too.
+# Older than the projects using it (3.14 and newer), so it can serve older ones too.
 requires-python = ">=3.12"
 dependencies = [
     "typer>=0.29.3",

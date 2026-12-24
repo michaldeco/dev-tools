@@ -21,7 +21,7 @@ pytestmark = pytest.mark.filterwarnings("ignore:Dirty template changes included 
 ANSWERS = {
     "project_name": "parcel-tracker",
     "description": "Tracks parcels.",
-    "python_version": "3.14",
+    "python_version": "3.15",
 }
 """A typical new project; package_name and author_name take their defaults."""
 
