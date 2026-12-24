@@ -1,0 +1,100 @@
+# power-boost
+
+Switches a Linux laptop to the performance power profile while the CPU is
+under sustained load, and back to balanced afterwards. Optional, and not in
+use on my laptop at the moment (see [Is it worth it?](#is-it-worth-it)).
+
+## How it works
+
+[TLP](https://linrunner.de/tlp) sets the base profile when the charger is
+plugged in or out. It can't react to load, so `power-boost` adds that:
+
+| Situation                           | Profile                      |
+| ----------------------------------- | ---------------------------- |
+| On battery                          | power-saver, even under load |
+| On AC                               | balanced                     |
+| On AC, CPU at 40 % or more for 15 s | performance                  |
+| Then CPU below 20 % for 60 s        | balanced again               |
+
+Every 5 seconds it compares the CPU counters in `/proc/stat` with the last
+ones, which gives the average use of all cores over those 5 seconds. It calls
+`tlpctl` only when a load starts or ends. No root rights are needed: TLP lets
+the logged-in user change the profile, as the desktop's power menu does.
+
+## Setup
+
+Needs TLP 1.11 with its profile daemon (`tlp-pd`), and systemd.
+
+1. Set the base profiles in `/etc/tlp.d/10-profiles.conf`, then run
+   `sudo tlp start`:
+
+   ```sh
+   TLP_PROFILE_AC=BAL
+   TLP_PROFILE_BAT=SAV
+   # 1 = always switch. The default (2) would keep performance on battery
+   # if the charger is unplugged during a boost.
+   TLP_AUTO_SWITCH=1
+   ```
+
+   This part is useful without `power-boost` too. Check that
+   `/etc/tlp.conf`, which overrides `/etc/tlp.d/`, has no active
+   `PLATFORM_PROFILE_ON_AC=balanced`: TLP 1.11 applies it to the performance
+   profile, which then stays slower than it could be.
+
+2. Install the command (to `~/.local/bin`) and, from a clone of this
+   repository, the service:
+
+   ```sh
+   uv tool install git+https://github.com/michaldeco/dev-tools
+   mkdir -p ~/.config/systemd/user
+   cp systemd/power-boost.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now power-boost
+   ```
+
+## Usage
+
+```sh
+journalctl --user -u power-boost           # when it switched, and why
+systemctl --user disable --now power-boost # turn it off
+tlpctl get                                 # the active profile
+```
+
+To change the limits, run `systemctl --user edit power-boost` and restart it:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=%h/.local/bin/power-boost --busy 25 --calm 10
+```
+
+Keep `--calm` below `--busy`, or the profile flips back and forth.
+
+To try it without the service, run `power-boost` in a terminal; Ctrl+C stops
+it and ends a boost.
+
+## Is it worth it?
+
+The cost is small. Measured on 2026-12-24 on a 16-core laptop: about 24 MB of
+memory, and about 1 ms of CPU time per check (0.02 % of one core; measured on
+the plain script this command was made from, which did the same check).
+
+The gain is not measured. Balanced can already use the CPU's full turbo;
+performance is more eager to use it and may allow more power for longer. So
+it can pay off for CPU-heavy jobs that run for minutes, not for short ones,
+ones on a few cores, or ones on the GPU. For an occasional heavy job,
+`tlpctl launch <command>` is simpler.
+
+## Deliberate limits
+
+Decided 2026-12-24:
+
+- **Switched off by default.** One less moving part while the gain is unknown.
+  Next step if the need appears: time the same long job in both profiles.
+- **Only on AC**, so battery life is never traded for speed.
+- **Only from balanced**, so a profile picked by hand is left alone. Switching
+  away by hand during a load also sticks, until the next load.
+- **CPU only.** Asking the NVIDIA GPU for its load every few seconds could keep
+  it from sleeping. For GPU jobs use `tlpctl launch`.
+- **All cores together**, so a job on one or two cores of 16 doesn't count.
+  Lower `--busy` if it should.

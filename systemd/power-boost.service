@@ -1,0 +1,10 @@
+[Unit]
+Description=Performance power profile while the CPU is under sustained load
+
+[Service]
+ExecStart=%h/.local/bin/power-boost
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
