@@ -101,6 +101,25 @@ it can pay off for CPU-heavy jobs that run for minutes, not for short ones,
 ones on a few cores, or ones on the GPU. For an occasional heavy job,
 `tlpctl launch <command>` is simpler.
 
+## Alternatives
+
+Searched on 2026-12-24, after this was written. No popular tool found that
+switches TLP's profile by load; TLP itself
+[leaves it out on purpose](https://linrunner.de/tlp/introduction.html).
+
+- **`tlpctl launch <command>`**, part of TLP: performance while one command
+  runs. The simple first choice.
+- **[auto-cpufreq](https://github.com/AdnanHodzic/auto-cpufreq)**: popular and
+  active; adjusts turbo and CPU frequency to the load. It replaces TLP: the two
+  [shouldn't be combined](https://linrunner.de/tlp/faq/conflicts.html). Look
+  here first if TLP is ever dropped.
+- **[GameMode](https://github.com/FeralInteractive/gamemode)**: popular; for
+  programs started through it, not by load. Much like `tlpctl launch`.
+- **[tlp-psd](https://github.com/Mylinde/easyTLP)**: switches profiles by load,
+  but needs a fork of TLP by one author and runs only on battery.
+- **[powerplan](https://github.com/Haptein/powerplan)**: switching by load is
+  marked as unfinished; last updated in 2024.
+
 ## Deliberate limits
 
 Decided 2026-12-24:
