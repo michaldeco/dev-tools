@@ -53,5 +53,5 @@ author_name:
 python_version:
   type: str
   help: Oldest Python the project supports
-  choices: ["3.12", "3.13", "3.14"]
-  default: "3.14"
+  choices: ["3.12", "3.13", "3.14", "3.15"]
+  default: "3.15"

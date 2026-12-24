@@ -5,7 +5,10 @@ description = "Shared development tools for michaldeco's repositories: PR size c
 readme = "README.md"
 authors = [{ name = "Michal Dečo" }]
 license = "MIT"
-# Older than the projects using it (3.14), so it can serve older ones too.
+# The oldest Python a project can support and still have dev-tools as a dev
+# dependency (uv refuses a dependency with a higher minimum than the project).
+# So it is the lowest version the template offers (copier.yml), not the one
+# used for development here (.python-version).
 requires-python = ">=3.12"
 dependencies = [
     "typer>=0.29.3",
