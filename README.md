@@ -12,14 +12,14 @@ do docs or config, so explaining code never makes a PR "too big".
 
 ```sh
 uv add --dev git+https://github.com/michaldeco/dev-tools
-uv run pr-size                       # against main, limit ~200
+uv run pr-size                       # against main, limit ~100
 uv run pr-size --base develop --limit 300
 ```
 
 ```
    37  src/order_bot/worker.py
    18  tests/test_worker.py
-   55  code lines changed (limit ~200); 140 lines in the whole diff
+   55  code lines changed (limit ~100); 140 lines in the whole diff
 ```
 
 In a Makefile: `loc: ; uv run pr-size`.
