@@ -16,8 +16,10 @@ lint: ## Check code with ruff and docstring coverage with interrogate, without c
 	uv run ruff check src tests
 	uv run interrogate src
 
+# --fix-only: plain --fix exits 1 on what it cannot fix (long lines), so make
+# would stop before black, which wraps them. `make lint` still reports it.
 format: ## Fix what ruff can fix, then format with black
-	uv run ruff check --fix src tests
+	uv run ruff check --fix-only src tests
 	uv run black src tests
 
 format-check: ## Check formatting without changing files

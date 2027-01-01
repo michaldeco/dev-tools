@@ -88,9 +88,9 @@ def test_a_docstring_in_two_concatenated_parts_is_not_code():
     assert code_lines(source) == [1, 3]
 
 
-def test_the_options_default_to_main_and_200(measured):
+def test_the_options_default_to_main_and_100(measured):
     result = run()
-    assert measured == ["main"] and "(limit ~200)" in result.output
+    assert measured == ["main"] and "(limit ~100)" in result.output
 
 
 def test_the_options_can_be_changed(measured):
@@ -144,7 +144,7 @@ def test_only_changed_code_lines_count(repo):
     out = run().output
     assert "    3  app.py" in out  # y, z and the def line
     assert "    2  new.py" in out
-    assert "    5  code lines changed (limit ~200)" in out
+    assert "    5  code lines changed (limit ~100)" in out
 
 
 def test_no_changes_count_zero(repo):

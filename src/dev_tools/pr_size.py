@@ -1,6 +1,6 @@
 """Changed code lines on a branch: the PR size that counts.
 
-    pr-size [--base main] [--limit 200]
+    pr-size [--base main] [--limit 100]
 
 Counts lines added and removed in .py files against the point where the
 branch left the base branch, uncommitted changes and new files included.
@@ -25,8 +25,9 @@ import typer
 DEFAULT_BASE = "main"
 """The branch PRs are compared with."""
 
-DEFAULT_LIMIT = 200
-"""Changed code lines per PR, by agreement; only shown, never enforced."""
+DEFAULT_LIMIT = 100
+"""Changed code lines per PR, by agreement; only shown, never enforced.
+(200 until 2026-12-15, 150 until 2026-12-17.)"""
 
 # Tokens that are never code: comments, line ends inside brackets, the end.
 NOT_CODE = (tokenize.COMMENT, tokenize.NL, tokenize.ENDMARKER)
